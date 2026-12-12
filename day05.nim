@@ -19,18 +19,24 @@ type
     of ikOct, ikBksp, ikInvalid:
       discard
 
-proc numDigits(val: int): int =
-  var v = val
-  var digits: int = 0
-  while v >= 10:
-    digits += 1
-    v = v div 10
-  return digits
+proc appendNum(val: int, a: int, overflow: bool): int =
+  if overflow and val >= 1000:
+    return val
+  else:
+    return val * 10 + a
+
+proc multNum(val: int, a: int, overflow: bool): int =
+  if overflow and val * a >= 10000:
+    return val
+  else:
+    return val * a
 
 proc substitute(val: int, a: int, b: int): int =
   var v = val
   var newVal = 0
   var i = 0
+  if val == 0 and a == 0:
+    return b
   while v > 0:
     let digit = v mod 10
     if digit == a:
@@ -42,8 +48,11 @@ proc substitute(val: int, a: int, b: int): int =
   return newVal
 
 assert substitute(81, 1, 9) == 89
+assert substitute(10, 1, 9) == 90
+assert substitute(10, 0, 9) == 19
+assert substitute(0, 0, 9) == 9
 
-proc decToOct(val: int): int =
+proc decToOct(val: int, overflow: bool): int =
   var v = val
   var octVal = 0
   var i = 0
@@ -51,29 +60,37 @@ proc decToOct(val: int): int =
     octVal += (10 ^ i) * (v mod 8)
     v = v div 8
     i += 1
-  return octVal
+  if overflow and octVal >= 10000:
+    return val
+  else:
+    return octVal
 
-assert decToOct(123) == 173
-assert decToOct(173) == 255
+assert decToOct(123, false) == 173
+assert decToOct(173, false) == 255
 
-proc run(program: seq[Inst]): int =
+proc runOnce(curVal: int, inst: Inst, overflow: bool): int =
+  var val = curVal
+  case inst.kind:
+  of ikNum:
+    val = appendNum(val, inst.val, overflow)
+  of ikMul:
+    val = multNum(val, inst.val, overflow)
+  of ikDiv:
+    val = val div inst.val
+  of ikSubst:
+    val = substitute(val, inst.fromVal, inst.toVal)
+  of ikOct:
+    val = decToOct(val, overflow)
+  of ikBksp:
+    val = val div 10
+  of ikInvalid:
+    discard
+  return val
+
+proc runProgram(program: seq[Inst], overflow: bool): int =
   var curVal: int = 0
   for inst in program:
-    case inst.kind:
-    of ikNum:
-      curVal = curVal * 10 + inst.val
-    of ikMul:
-      curVal *= inst.val
-    of ikDiv:
-      curVal = curVal div inst.val
-    of ikSubst:
-      curVal = substitute(curVal, inst.fromVal, inst.toVal)
-    of ikOct:
-      curVal = decToOct(curVal)
-    of ikBksp:
-      curVal = curVal div 10
-    of ikInvalid:
-      discard
+    curVal = runOnce(curVal, inst, overflow)
   return curVal
 
 proc isDigit(c: char): bool =
@@ -132,9 +149,16 @@ proc uniqueValues[T](values: seq[T]): seq[T] =
 # let availableInst = "[9] [*9] [/2] [1->9] [oct] [bksp]".split(' ').map(parseToken)
 let availableInst = lines("day05.txt").toSeq()[0].split(' ').map(parseToken)
 
-# echo uniqueValues(allThreeLengthPrograms(availableInst).map(run)).sorted()
-# echo uniqueValues(allThreeLengthPrograms(availableInst).map(run)).foldl(a + b)
+echo uniqueValues(allThreeLengthPrograms(availableInst).map(p => runProgram(p, false))).foldl(a + b)
 
-for (program, result) in allThreeLengthPrograms(availableInst).map(program => (program, run(program))):
-  if result != 0:
-    echo program.map(instToToken).join(" "), " => ", result
+proc evalAllPossiblePrograms(instList: seq[Inst]): seq[int] =
+  var values = toHashSet[int]([0])
+  while true:
+    let prevValues = values
+    for value in prevValues:
+      for inst in instList:
+        values.incl(runOnce(value, inst, true))
+    if len(prevValues) == len(values):
+      return values.toSeq()
+
+echo evalAllPossiblePrograms(availableInst).foldl(a + b)
